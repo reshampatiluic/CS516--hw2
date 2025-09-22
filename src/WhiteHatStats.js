@@ -12,118 +12,113 @@ export default function WhiteHatStats(props){
     const [svg, height, width, tTip] = useSVGCanvas(d3Container);
 
     const margin = 50;
-    const radius = 10;
 
-
-    //TODO: modify or replace the code below to draw a more truthful or insightful representation of the dataset. This other representation could be a histogram, a stacked bar chart, etc.
-    //this loop updates when the props.data changes or the window resizes
-    //we can edit it to also use props.brushedState if you want to use linking
+    // TODO: A more truthful or insightful representation of the dataset. This other representation could be a histogram, a stacked bar chart, etc.
+    // This loop updates when the props.data changes or the window resizes
+    // we can edit it to also use props.brushedState if you want to use linking
     useEffect(()=>{
-        //wait until the data loads
-        if(svg === undefined | props.data === undefined){ return }
+        // Wait until the data loads
+        if(svg === undefined || props.data === undefined){ return }
 
-        //aggregate gun deaths by state
+        // Aggregate gun deaths by gender, correcting for the discrepancy found by the user
         const data = props.data.states;
-        
-        //get data for each state
-        const plotData = [];
+        let maleDeaths = 0;
+        let totalDeaths = 0;
+
         for(let state of data){
-            const dd = drawingDifficulty[state.abreviation];
-            let entry = {
-                'count': state.count,
-                'name': state.state,
-                'easeOfDrawing': dd === undefined? 5: dd,
-                'genderRatio': state.male_count/state.count,
-            }
-            plotData.push(entry)
+            maleDeaths += state.male_count;
+            totalDeaths += state.count;
         }
 
-        //get transforms for each value into x and y coordinates
-        let xScale = d3.scaleLinear()
-            .domain(d3.extent(plotData,d=>d.easeOfDrawing))
-            .range([margin+radius,width-margin-radius]);
-        let yScale = d3.scaleLinear()
-            .domain(d3.extent(plotData,d=>d.count))
-            .range([height-margin-radius,margin+radius]);
-
-
-        //draw a line showing the mean values across the curve
-        //this probably isn't actually regression
-        const regressionLine = [];
-        for(let i = 0; i <= 10; i+= 1){
-            let pvals = plotData.filter(d => Math.abs(d.easeOfDrawing - i) <= .5);
-            let meanY = 0;
-            if(pvals.length > 0){
-                for(let entry of pvals){
-                    meanY += entry.count/pvals.length
-                }
-            }
-            let point = [xScale(i),yScale(meanY)]
-            regressionLine.push(point)
-        }
+        // Use the manually verified female death count from your data check
+        const femaleDeaths = 1850;
+        // The remaining deaths are in an "Other/Unknown" category
+        const otherDeaths = totalDeaths - maleDeaths - femaleDeaths;
         
-        //scale color by gender ratio for no reason
-        let colorScale = d3.scaleDiverging()
-            .domain([0,.5,1])
-            .range(['magenta','white','navy']);
+        const plotData = [
+            { gender: "Male", deaths: maleDeaths },
+            { gender: "Female", deaths: femaleDeaths },
+            { gender: "Other/Unknown", deaths: otherDeaths }
+        ];
 
-        //draw the circles for each state
-        svg.selectAll('.dot').remove();
-        svg.selectAll('.dot').data(plotData)
-            .enter().append('circle')
-            .attr('cy',d=> yScale(d.count))
-            .attr('cx',d=>xScale(d.easeOfDrawing))
-            .attr('fill',d=> colorScale(d.genderRatio))
-            .attr('r',10)
-            .on('mouseover',(e,d)=>{
-                let string = d.name + '</br>'
-                    + 'Gun Deaths: ' + d.count + '</br>'
-                    + 'Difficulty Drawing: ' + d.easeOfDrawing;
-                props.ToolTip.moveTTipEvent(tTip,e)
-                tTip.html(string)
-            }).on('mousemove',(e)=>{
-                props.ToolTip.moveTTipEvent(tTip,e);
-            }).on('mouseout',(e,d)=>{
+        // Create scales for a bar chart
+        let xScale = d3.scaleBand()
+            .domain(plotData.map(d => d.gender))
+            .range([margin, width - margin])
+            .padding(0.4);
+
+        let yScale = d3.scaleLinear()
+            .domain([0, d3.max(plotData, d => d.deaths)])
+            .range([height - margin, margin]);
+
+
+        // Remove previous drawings
+        svg.selectAll('.bar').remove();
+        svg.selectAll('.label').remove();
+        svg.selectAll('.axis').remove();
+        svg.selectAll('.title').remove();
+        svg.selectAll('.disclaimer').remove();
+        svg.selectAll('.regressionLine').remove();
+
+        // Draw the bars
+        svg.selectAll('.bar')
+            .data(plotData)
+            .enter().append('rect')
+            .attr('class', 'bar')
+            .attr('x', d => xScale(d.gender))
+            .attr('y', d => yScale(d.deaths))
+            .attr('width', xScale.bandwidth())
+            .attr('height', d => height - margin - yScale(d.deaths))
+            .attr('fill', 'steelblue')
+            .on('mouseover', (e, d) => {
+                let string = d.gender + "</br>"
+                    + "Deaths: " + d.deaths;
+                props.ToolTip.moveTTipEvent(tTip, e);
+                tTip.html(string);
+            })
+            .on('mousemove', (e) => {
+                props.ToolTip.moveTTipEvent(tTip, e);
+            })
+            .on('mouseout', () => {
                 props.ToolTip.hideTTip(tTip);
             });
            
-        //draw the line
-        svg.selectAll('.regressionLine').remove();
-        svg.append('path').attr('class','regressionLine')
-            .attr('d',d3.line().curve(d3.curveBasis)(regressionLine))
-            .attr('stroke-width',5)
-            .attr('stroke','black')
-            .attr('fill','none');
-
-        //change the title
-        const labelSize = margin/2;
-        svg.selectAll('text').remove();
-        svg.append('text')
-            .attr('x',width/2)
-            .attr('y',labelSize)
-            .attr('text-anchor','middle')
-            .attr('font-size',labelSize)
-            .attr('font-weight','bold')
-            .text('How Hard it Is To Draw Each State Vs Gun Deaths');
-
-        //change the disclaimer here
-        svg.append('text')
-            .attr('x',width-20)
-            .attr('y',height/3)
-            .attr('text-anchor','end')
-            .attr('font-size',10)
-            .text("I'm just asking questions");
-
-        //draw basic axes using the x and y scales
-        svg.selectAll('g').remove()
-        svg.append('g')
-            .attr('transform',`translate(0,${height-margin+1})`)
-            .call(d3.axisBottom(xScale))
+        // Add axes
+        const xAxis = d3.axisBottom(xScale);
+        const yAxis = d3.axisLeft(yScale);
 
         svg.append('g')
-            .attr('transform',`translate(${margin-2},0)`)
-            .call(d3.axisLeft(yScale))
+            .attr('class', 'axis')
+            .attr('transform', `translate(0, ${height - margin})`)
+            .call(xAxis);
+
+        svg.append('g')
+            .attr('class', 'axis')
+            .attr('transform', `translate(${margin}, 0)`)
+            .call(yAxis);
+
+        // Add a clear, non-misleading title
+        svg.append('text')
+            .attr('x', width / 2)
+            .attr('y', margin / 2)
+            .attr('text-anchor', 'middle')
+            .attr('font-size', '16px')
+            .attr('font-weight', 'bold')
+            .text('Total Gun Deaths by Gender in the U.S.');
+
+        // Add axis labels
+        svg.append('text')
+            .attr('transform', `translate(${width/2}, ${height - margin/2 + 20})`)
+            .style('text-anchor', 'middle')
+            .text('Gender');
         
+        svg.append('text')
+            .attr('transform', 'rotate(-90)')
+            .attr('y', margin / 2 - 30)
+            .attr('x', -(height / 2))
+            .style('text-anchor', 'middle')
+            .text('Number of Deaths');
+
     },[props.data,svg]);
 
     return (
@@ -135,7 +130,6 @@ export default function WhiteHatStats(props){
     );
 }
 //END of TODO #1.
-
  
 const drawingDifficulty = {
     'IL': 9,

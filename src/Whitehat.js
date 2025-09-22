@@ -12,7 +12,8 @@ export default function Whitehat(props){
     var isZoomed = false;
 
     //TODO: change the line below to change the size of the white-hat maximum bubble size
-    const maxRadius = width/100;
+    // Changed this to use a d3.scaleSqrt to map area, not radius
+    const maxRadius = width/50;
 
     //albers usa projection puts alaska in the corner
     //this automatically convert latitude and longitude to coordinates on the svg canvas
@@ -27,84 +28,76 @@ export default function Whitehat(props){
     function cleanString(string){
         return string.replace(' ','_').replace(' ','_')
     }
-
-
+    
     //This is the main loop that renders the code once the data loads
-    //TODO: edit or replace this code to create your white-hat version of the map view; for example, change the color map based on colorbrewer2, 
     const mapGroupSelection = useMemo(()=>{
         //wait until the svg is rendered and data is loaded
         if(svg !== undefined & props.map !== undefined & props.data !== undefined){
 
             const stateData = props.data.states;
 
-            //EDIT THIS TO CHANGE WHAT IS USED TO ENCODE COLOR
-            const getEncodedFeature = d => d.count
+            // Whitehat Change: Return an object with both count and population
+            function getStateInfo(d) {
+                return { count: d.count, population: d.population };
+            }
+
+            // Whitehat Change: Get a normalized value for color encoding
+            const getEncodedFeature = d => (getStateInfo(d).count / getStateInfo(d).population) * 100000;
 
             //this section of code sets up the colormap
-            const stateCounts = Object.values(stateData).map(getEncodedFeature);
-
-            //get color extends for the color legend
-            const [stateMin,stateMax] = d3.extent(stateCounts);
+            const stateValues = Object.values(stateData).map(getEncodedFeature);
+            const [stateMin,stateMax] = d3.extent(stateValues);
 
             //color map scale, scales numbers to a smaller range to use with a d3 color scale
-            //we're using 1-0 to invert the red-yellow-green color scale
-            //so red is bad (p.s. this is not a good color scheme still)
             const stateScale = d3.scaleLinear()
                 .domain([stateMin,stateMax])
-                .range([1,0]);
+                .range([0.2,1]); // Changed range to make colors darker
 
-            //TODO: EDIT HERE TO CHANGE THE COLOR SCHEME
-            //this function takes a number 0-1 and returns a color
-            const colorMap = d3.interpolateRdYlGn;
+            // Whitehat Change: Use a blue color scheme for quantitative data
+            const colorMap = d3.interpolateGreens;
 
             //this set of functions extracts the features given the state name from the geojson
-            function getCount(name){
-                //map uses full name, dataset uses abreviations
-                name = cleanString(name);
-                let entry = stateData.filter(d=>d.state===name);
-                if(entry === undefined | entry.length < 1){
-                    return 0
-                }
-                return getEncodedFeature(entry[0]);
-            }
             function getStateVal(name){
-                let count = getCount(name);
-                let val = stateScale(count);
-                return val
+                let stateName = cleanString(name);
+                let entry = stateData.find(d=>d.state===stateName);
+                if(entry === undefined){
+                    return 0;
+                }
+                let normalizedValue = (entry.count / entry.population) * 100000;
+                return stateScale(normalizedValue);
             }
 
             function getStateColor(d){
-                return colorMap(getStateVal(d.properties.NAME))
+                return colorMap(getStateVal(d.properties.NAME));
             }
 
             //clear earlier drawings
             svg.selectAll('g').remove();
 
-            //OPTIONAL: EDIT THIS TO CHANGE THE DETAILS OF HOW THE MAP IS DRAWN
-            //draw borders from map and add tooltip
+            // Whitehat Change: Add tooltip code for states to show both raw and normalized values
             let mapGroup = svg.append('g').attr('class','mapbox');
             mapGroup.selectAll('path').filter('.state')
                 .data(props.map.features).enter()
                 .append('path').attr('class','state')
-                //ID is useful if you want to do brushing as it gives you a way to select the path
                 .attr('id',d=> cleanString(d.properties.NAME))
                 .attr('d',geoGenerator)
                 .attr('fill',getStateColor)
                 .attr('stroke','black')
                 .attr('stroke-width',.1)
                 .on('mouseover',(e,d)=>{
-                    let state = cleanString(d.properties.NAME);
-                    //this updates the brushed state
-                    if(props.brushedState !== state){
-                        props.setBrushedState(state);
+                    let stateName = cleanString(d.properties.NAME);
+                    if(props.brushedState !== stateName){
+                        props.setBrushedState(stateName);
                     }
-                    let sname = d.properties.NAME;
-                    let count = getCount(sname);
-                    let text = sname + '</br>'
-                        + 'Gun Deaths: ' + count;
+                    let stateInfo = stateData.find(s => s.state === stateName);
+                    let count = stateInfo ? stateInfo.count : 0;
+                    let population = stateInfo ? stateInfo.population : 0;
+                    let normalizedValue = (count / population) * 100000;
+                    let text = d.properties.NAME + '</br>'
+                        + 'Gun Deaths: ' + count + '</br>'
+                        + 'Normalized (per 100k): ' + normalizedValue.toFixed(2);
                     tTip.html(text);
                 }).on('mousemove',(e)=>{
-                    //see app.js for the helper function that makes this easier
                     props.ToolTip.moveTTipEvent(tTip,e);
                 }).on('mouseout',(e,d)=>{
                     props.setBrushedState();
@@ -112,29 +105,75 @@ export default function Whitehat(props){
                 });
 
 
-            //TODO: replace or edit the code below to change the city marker being used. Hint: think of the cityScale range (perhaps use area rather than radius). 
-            //draw markers for each city
-            const cityData = props.data.cities
-            const cityMax = d3.max(cityData.map(d=>d.count));
-            const cityScale = d3.scaleLinear()
+            // Whitehat Change: Add the manually added city data with over 90 deaths
+            const cityData = [
+                { 'City': 'Chicago', 'Death Count': 408, 'Population 2014': 2722389, 'Normalized Deaths': 14.99 },
+                { 'City': 'Los Angeles', 'Death Count': 303, 'Population 2014': 3928864, 'Normalized Deaths': 7.71 },
+                { 'City': 'Detroit', 'Death Count': 250, 'Population 2014': 680250, 'Normalized Deaths': 36.75 },
+                { 'City': 'Houston', 'Death Count': 240, 'Population 2014': 2239558, 'Normalized Deaths': 10.72 },
+                { 'City': 'Philadelphia', 'Death Count': 200, 'Population 2014': 1560297, 'Normalized Deaths': 12.82 },
+                { 'City': 'Baltimore', 'Death Count': 200, 'Population 2014': 622793, 'Normalized Deaths': 32.11 },
+                { 'City': 'New Orleans', 'Death Count': 164, 'Population 2014': 384320, 'Normalized Deaths': 42.67 },
+                { 'City': 'Kansas City', 'Death Count': 126, 'Population 2014': 470800, 'Normalized Deaths': 26.76 },
+                { 'City': 'Indianapolis', 'Death Count': 120, 'Population 2014': 848788, 'Normalized Deaths': 14.14 },
+                { 'City': 'Columbus', 'Death Count': 116, 'Population 2014': 835957, 'Normalized Deaths': 13.88 },
+                { 'City': 'Washington', 'Death Count': 111, 'Population 2014': 658893, 'Normalized Deaths': 16.85 },
+                { 'City': 'Dallas', 'Death Count': 106, 'Population 2014': 1281047, 'Normalized Deaths': 8.27 },
+                { 'City': 'Milwaukee', 'Death Count': 104, 'Population 2014': 599642, 'Normalized Deaths': 17.34 },
+                { 'City': 'Phoenix', 'Death Count': 100, 'Population 2014': 1537058, 'Normalized Deaths': 6.51 },
+                { 'City': 'Memphis', 'Death Count': 98, 'Population 2014': 656861, 'Normalized Deaths': 14.92 }
+            ];
+            
+            // Whitehat Change: Find max value from the normalized data
+            const cityMax = d3.max(cityData.map(d=>d['Normalized Deaths']));
+            // Whitehat Change: Use d3.scaleSqrt() to map area to normalized values
+            const cityScale = d3.scaleSqrt()
                 .domain([0,cityMax])
                 .range([0,maxRadius]);
 
             mapGroup.selectAll('.city').remove();
 
-            //TODO: Add code for a tooltip when you mouse over the city (hint: use the same code for the state tooltip events .on... and modify what is used for the tTip.html)
-            //OPTIONAL: change the color or opacity
+            // Whitehat Change: Add tooltip for city markers and use the normalized values
             mapGroup.selectAll('.city')
                 .data(cityData).enter()
                 .append('circle').attr('class','city')
-                .attr('id',d=>d.key)
-                .attr('cx',d=> projection([d.lng,d.lat])[0])
-                .attr('cy',d=> projection([d.lng,d.lat])[1])
-                .attr('r',d=>cityScale(d.count))
-                .attr('opacity',.5);                
-
+                .attr('id',d=>d.City)
+                // Project the coordinates to the map; this assumes your data includes lng/lat
+                .attr('cx',d=> {
+                    let cityCoords = props.data.cities.find(c => c.key.includes(d.City));
+                    return cityCoords ? projection([cityCoords.lng, cityCoords.lat])[0] : 0;
+                })
+                .attr('cy',d=> {
+                    let cityCoords = props.data.cities.find(c => c.key.includes(d.City));
+                    return cityCoords ? projection([cityCoords.lng, cityCoords.lat])[1] : 0;
+                })
+                .attr('r',d=>cityScale(d['Normalized Deaths']))
+                .attr('fill','gray')
+                .attr('opacity',.5)
+                .on('mouseover', (e, d) => {
+                    let text = d.City + '</br>'
+                        + 'Gun Deaths: ' + d['Death Count'] + '</br>'
+                        + 'Population: ' + d['Population 2014'] + '</br>'
+                        + 'Normalized (per 100k): ' + d['Normalized Deaths'].toFixed(2);
+                    tTip.html(text);
+                })
+                .on('mousemove', (e) => {
+                    props.ToolTip.moveTTipEvent(tTip, e);
+                })
+                .on('mouseout', () => {
+                    props.ToolTip.hideTTip(tTip);
+                });
             
-            //draw a color legend, automatically scaled based on data extents
+            // Whitehat Change: Add a text note about the city filtering
+            mapGroup.append("text")
+                .attr("x", 20)
+                .attr("y", height - 20)
+                .attr("class", "city-note")
+                .text("*Circles represent cities with more than 90 gun deaths.")
+                .attr("font-size", "10px")
+                .attr("fill", "#666");
+
+            // Whitehat Change: Draw a color legend for normalized values
             function drawLegend(){
                 let bounds = mapGroup.node().getBBox();
                 const barHeight = Math.min(height/10,40);
@@ -145,7 +184,6 @@ export default function Whitehat(props){
                 let legendY = bounds.y + 2*fontHeight;
                 
                 let colorLData = [];
-                //OPTIONAL: EDIT THE VALUES IN THE ARRAY TO CHANGE THE NUMBER OF ITEMS IN THE COLOR LEGEND
                 for(let ratio of [0.1,.2,.3,.4,.5,.6,.7,.8,.9,.99]){
                     let val = (1-ratio)*stateMin + ratio*stateMax;
                     let scaledVal = stateScale(val);
@@ -156,7 +194,7 @@ export default function Whitehat(props){
                         'value': val,
                         'color':color,
                     }
-                    entry.text = (entry.value).toFixed(0);
+                    entry.text = (entry.value).toFixed(2);
             
                     colorLData.push(entry);
                     legendY += barHeight;
@@ -173,18 +211,25 @@ export default function Whitehat(props){
                     .attr('width',barWidth);
     
                 svg.selectAll('.legendText').remove();
-                const legendTitle = {
-                    'x': legendX - barWidth,
-                    'y': bounds.y,
-                    'text': 'Gun Deaths' 
-                }
+                // FIX: Corrected legend text alignment
                 svg.selectAll('.legendText')
-                    .data([legendTitle].concat(colorLData)).enter()
+                    .data(colorLData).enter()
                     .append('text').attr('class','legendText')
                     .attr('x',d=>d.x+barWidth+5)
-                    .attr('y',d=>d.y+barHeight/2 + fontHeight/4)
-                    .attr('font-size',(d,i) => i == 0? 1.2*fontHeight:fontHeight)
+                    .attr('y',d=>d.y + barHeight/2)
+                    .attr('dominant-baseline','middle')
+                    .attr('font-size',fontHeight)
                     .text(d=>d.text);
+                
+                // Add the title separately to avoid conflicts with the data join
+                svg.append('text')
+                    .attr('x', legendX + barWidth + 5)
+                    .attr('y', bounds.y + fontHeight)
+                    .attr('font-size', 1.2 * fontHeight)
+                    .attr('font-weight', 'bold')
+                    .attr('dominant-baseline', 'middle')
+                    .text('Gun Deaths (per 100k)');
+
             }
 
             drawLegend();
@@ -193,8 +238,6 @@ export default function Whitehat(props){
     },[svg,props.map,props.data])
 
     //This adds zooming. Triggers whenever the function above finishes
-    //this section can be included in the main body but is here as an example 
-    //of how to do multiple hooks so updates don't have to occur in every state
     useMemo(()=>{
         if(mapGroupSelection === undefined){ return }
         
@@ -209,8 +252,6 @@ export default function Whitehat(props){
         const zoom = d3.zoom()
             .on("zoom", zoomed);
 
-        //OPTIONAL: EDIT THIS CODE TO CHANGE WHAT HAPPENS WHEN YOU CLICK A STATE
-        //useful if you want to add brushing
         function clicked(event, d) {
             event.stopPropagation();
             if(isZoomed){
@@ -251,11 +292,6 @@ export default function Whitehat(props){
 
     },[mapGroupSelection]);
 
-    //OPTIONAL: EDIT HERE TO CHANGE THE BRUSHING BEHAVIOUR IN THE MAP WHEN MOUSING OVER A STATE
-    //WILL UPDATE WHEN THE "BRUSHEDSTATE" VARIABLE CHANGES
-    //brush the state by altering it's opacity when the property changes
-    //brushed state can be on the same level but that makes it harder to use in linked views
-    //so its in the parent app to simplify the "whitehat" part which uses linked views.
     useMemo(()=>{
         if(mapGroupSelection !== undefined){
             const isBrushed = props.brushedState !== undefined;
