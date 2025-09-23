@@ -13,7 +13,7 @@ export default function Whitehat(props){
 
     //TODO: change the line below to change the size of the white-hat maximum bubble size
     // Changed this to use a d3.scaleSqrt to map area, not radius
-    const maxRadius = width/50;
+    const maxRadius = width/100;
 
     //albers usa projection puts alaska in the corner
     //this automatically convert latitude and longitude to coordinates on the svg canvas
@@ -105,73 +105,33 @@ export default function Whitehat(props){
                 });
 
 
-            // Whitehat Change: Add the manually added city data with over 90 deaths
-            const cityData = [
-                { 'City': 'Chicago', 'Death Count': 408, 'Population 2014': 2722389, 'Normalized Deaths': 14.99 },
-                { 'City': 'Los Angeles', 'Death Count': 303, 'Population 2014': 3928864, 'Normalized Deaths': 7.71 },
-                { 'City': 'Detroit', 'Death Count': 250, 'Population 2014': 680250, 'Normalized Deaths': 36.75 },
-                { 'City': 'Houston', 'Death Count': 240, 'Population 2014': 2239558, 'Normalized Deaths': 10.72 },
-                { 'City': 'Philadelphia', 'Death Count': 200, 'Population 2014': 1560297, 'Normalized Deaths': 12.82 },
-                { 'City': 'Baltimore', 'Death Count': 200, 'Population 2014': 622793, 'Normalized Deaths': 32.11 },
-                { 'City': 'New Orleans', 'Death Count': 164, 'Population 2014': 384320, 'Normalized Deaths': 42.67 },
-                { 'City': 'Kansas City', 'Death Count': 126, 'Population 2014': 470800, 'Normalized Deaths': 26.76 },
-                { 'City': 'Indianapolis', 'Death Count': 120, 'Population 2014': 848788, 'Normalized Deaths': 14.14 },
-                { 'City': 'Columbus', 'Death Count': 116, 'Population 2014': 835957, 'Normalized Deaths': 13.88 },
-                { 'City': 'Washington', 'Death Count': 111, 'Population 2014': 658893, 'Normalized Deaths': 16.85 },
-                { 'City': 'Dallas', 'Death Count': 106, 'Population 2014': 1281047, 'Normalized Deaths': 8.27 },
-                { 'City': 'Milwaukee', 'Death Count': 104, 'Population 2014': 599642, 'Normalized Deaths': 17.34 },
-                { 'City': 'Phoenix', 'Death Count': 100, 'Population 2014': 1537058, 'Normalized Deaths': 6.51 },
-                { 'City': 'Memphis', 'Death Count': 98, 'Population 2014': 656861, 'Normalized Deaths': 14.92 }
-            ];
-            
-            // Whitehat Change: Find max value from the normalized data
-            const cityMax = d3.max(cityData.map(d=>d['Normalized Deaths']));
-            // Whitehat Change: Use d3.scaleSqrt() to map area to normalized values
+            // Reverting to the original city visualization approach
+            const cityData = props.data.cities
+            const cityMax = d3.max(cityData.map(d=>d.count));
             const cityScale = d3.scaleSqrt()
                 .domain([0,cityMax])
                 .range([0,maxRadius]);
 
             mapGroup.selectAll('.city').remove();
 
-            // Whitehat Change: Add tooltip for city markers and use the normalized values
             mapGroup.selectAll('.city')
                 .data(cityData).enter()
                 .append('circle').attr('class','city')
-                .attr('id',d=>d.City)
-                // Project the coordinates to the map; this assumes your data includes lng/lat
-                .attr('cx',d=> {
-                    let cityCoords = props.data.cities.find(c => c.key.includes(d.City));
-                    return cityCoords ? projection([cityCoords.lng, cityCoords.lat])[0] : 0;
-                })
-                .attr('cy',d=> {
-                    let cityCoords = props.data.cities.find(c => c.key.includes(d.City));
-                    return cityCoords ? projection([cityCoords.lng, cityCoords.lat])[1] : 0;
-                })
-                .attr('r',d=>cityScale(d['Normalized Deaths']))
+                .attr('id',d=>d.key)
+                .attr('cx',d=> projection([d.lng,d.lat])[0])
+                .attr('cy',d=> projection([d.lng,d.lat])[1])
+                .attr('r',d=>cityScale(d.count))
                 .attr('fill','gray')
                 .attr('opacity',.5)
-                .on('mouseover', (e, d) => {
-                    let text = d.City + '</br>'
-                        + 'Gun Deaths: ' + d['Death Count'] + '</br>'
-                        + 'Population: ' + d['Population 2014'] + '</br>'
-                        + 'Normalized (per 100k): ' + d['Normalized Deaths'].toFixed(2);
+                .on('mouseover',(e,d)=>{
+                    let text = d.key + '</br>'
+                        + 'Gun Deaths: ' + d.count;
                     tTip.html(text);
-                })
-                .on('mousemove', (e) => {
-                    props.ToolTip.moveTTipEvent(tTip, e);
-                })
-                .on('mouseout', () => {
+                }).on('mousemove',(e)=>{
+                    props.ToolTip.moveTTipEvent(tTip,e);
+                }).on('mouseout',()=>{
                     props.ToolTip.hideTTip(tTip);
                 });
-            
-            // Whitehat Change: Add a text note about the city filtering
-            mapGroup.append("text")
-                .attr("x", 20)
-                .attr("y", height - 20)
-                .attr("class", "city-note")
-                .text("*Circles represent cities with more than 90 gun deaths.")
-                .attr("font-size", "10px")
-                .attr("fill", "#666");
 
             // Whitehat Change: Draw a color legend for normalized values
             function drawLegend(){

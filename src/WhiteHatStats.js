@@ -12,34 +12,83 @@ export default function WhiteHatStats(props){
     const [svg, height, width, tTip] = useSVGCanvas(d3Container);
 
     const margin = 50;
+    
+    // Add a lookup table to map full state names to abbreviations
+    const stateAbbreviations = {
+      'Alabama': 'AL', 'Alaska': 'AK', 'Arizona': 'AZ', 'Arkansas': 'AR', 'California': 'CA',
+      'Colorado': 'CO', 'Connecticut': 'CT', 'Delaware': 'DE', 'District of Columbia': 'DC', 'Florida': 'FL', 'Georgia': 'GA',
+      'Hawaii': 'HI', 'Idaho': 'ID', 'Illinois': 'IL', 'Indiana': 'IN', 'Iowa': 'IA',
+      'Kansas': 'KS', 'Kentucky': 'KY', 'Louisiana': 'LA', 'Maine': 'ME', 'Maryland': 'MD',
+      'Massachusetts': 'MA', 'Michigan': 'MI', 'Minnesota': 'MN', 'Mississippi': 'MS', 'Missouri': 'MO',
+      'Montana': 'MT', 'Nebraska': 'NE', 'Nevada': 'NV', 'New Hampshire': 'NH', 'New Jersey': 'NJ',
+      'New Mexico': 'NM', 'New York': 'NY', 'North Carolina': 'NC', 'North Dakota': 'ND', 'Ohio': 'OH',
+      'Oklahoma': 'OK', 'Oregon': 'OR', 'PA': 'Pennsylvania', 'Rhode Island': 'RI', 'South Carolina': 'SC',
+      'South Dakota': 'SD', 'Tennessee': 'TN', 'Texas': 'TX', 'Utah': 'UT', 'Vermont': 'VT',
+      'Virginia': 'VA', 'Washington': 'WA', 'West Virginia': 'WV', 'Wisconsin': 'WI', 'Wyoming': 'WY',
+    };
 
     // TODO: A more truthful or insightful representation of the dataset. This other representation could be a histogram, a stacked bar chart, etc.
-    // This loop updates when the props.data changes or the window resizes
+    // This loop updates when the props.data changes or the window re-sizes
     // we can edit it to also use props.brushedState if you want to use linking
     useEffect(()=>{
         // Wait until the data loads
         if(svg === undefined || props.data === undefined){ return }
 
-        // Aggregate gun deaths by gender, correcting for the discrepancy found by the user
-        const data = props.data.states;
-        let maleDeaths = 0;
-        let totalDeaths = 0;
-
-        for(let state of data){
-            maleDeaths += state.male_count;
-            totalDeaths += state.count;
-        }
-
-        // Use the manually verified female death count from your data check
-        const femaleDeaths = 1850;
-        // The remaining deaths are in an "Other/Unknown" category
-        const otherDeaths = totalDeaths - maleDeaths - femaleDeaths;
+        let plotData;
+        let mainTitle;
+        let deathsText;
         
-        const plotData = [
-            { gender: "Male", deaths: maleDeaths },
-            { gender: "Female", deaths: femaleDeaths },
-            { gender: "Other/Unknown", deaths: otherDeaths }
-        ];
+        // Check if a state has been zoomed in on
+        if (props.zoomedState) {
+            // Get the abbreviation for the selected state
+            const stateAbbr = stateAbbreviations[props.zoomedState];
+            // Find the state data using the abbreviation
+            const stateData = stateAbbr ? props.data.states.find(d => d.abreviation === stateAbbr) : undefined;
+            
+            if (stateData) {
+                // Calculate female deaths for the single state
+                const maleDeaths = stateData.male_count;
+                const totalDeaths = stateData.count;
+                const femaleDeaths = totalDeaths - maleDeaths;
+                
+                plotData = [
+                    { gender: "Male", deaths: maleDeaths },
+                    { gender: "Female", deaths: femaleDeaths }
+                ];
+                mainTitle = `Gun Deaths by Gender`;
+                deathsText = `for ${props.zoomedState}: Male: ${maleDeaths}, Female: ${femaleDeaths}`;
+            } else {
+                // Handle case where state data is not found
+                plotData = [];
+                deathsText = `Data for ${props.zoomedState} not available`;
+            }
+        } else {
+            // If no state is selected, show the total for the U.S.
+            let maleDeaths = 0;
+            let femaleDeaths = 0;
+            for(let state of props.data.states){
+                maleDeaths += state.male_count;
+                femaleDeaths += state.count - state.male_count;
+            }
+
+            plotData = [
+                { gender: "Male", deaths: maleDeaths },
+                { gender: "Female", deaths: femaleDeaths }
+            ];
+            mainTitle = 'Total Gun Deaths by Gender';
+            deathsText = `for U.S.: Male: ${maleDeaths}, Female: ${femaleDeaths}`;
+        }
+        
+        // If plotData is not set (e.g., no state selected initially or no data found), return early.
+        if (!plotData || plotData.length === 0) {
+            svg.selectAll('*').remove();
+            svg.append('text')
+                .attr('x', width / 2)
+                .attr('y', height / 2)
+                .attr('text-anchor', 'middle')
+                .text('Data not available');
+            return;
+        }
 
         // Create scales for a bar chart
         let xScale = d3.scaleBand()
@@ -56,7 +105,8 @@ export default function WhiteHatStats(props){
         svg.selectAll('.bar').remove();
         svg.selectAll('.label').remove();
         svg.selectAll('.axis').remove();
-        svg.selectAll('.title').remove();
+        svg.selectAll('.chart-title').remove();
+        svg.selectAll('.chart-subtitle').remove();
         svg.selectAll('.disclaimer').remove();
         svg.selectAll('.regressionLine').remove();
 
@@ -99,12 +149,23 @@ export default function WhiteHatStats(props){
 
         // Add a clear, non-misleading title
         svg.append('text')
+            .attr('class', 'chart-title')
             .attr('x', width / 2)
             .attr('y', margin / 2)
             .attr('text-anchor', 'middle')
             .attr('font-size', '16px')
             .attr('font-weight', 'bold')
-            .text('Total Gun Deaths by Gender in the U.S.');
+            .text(mainTitle);
+
+        // Add subtitle with death distribution
+        svg.append('text')
+            .attr('class', 'chart-subtitle')
+            .attr('x', width / 2)
+            .attr('y', margin / 2 + 20)
+            .attr('text-anchor', 'middle')
+            .attr('font-size', '12px')
+            .attr('fill', '#666')
+            .text(deathsText);
 
         // Add axis labels
         svg.append('text')
@@ -119,7 +180,7 @@ export default function WhiteHatStats(props){
             .style('text-anchor', 'middle')
             .text('Number of Deaths');
 
-    },[props.data,svg]);
+    },[props.data,svg, props.zoomedState]);
 
     return (
         <div
